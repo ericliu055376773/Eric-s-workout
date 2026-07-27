@@ -26,7 +26,8 @@ import {
   GripVertical,
   Repeat,
   StopCircle,
-  Pencil
+  Pencil,
+  Star
 } from 'lucide-react';
 import { initializeApp } from 'firebase/app';
 import { 
@@ -291,6 +292,7 @@ export default function FitnessApp() {
             sets: ex.sets,
             weight: ex.weight,
             reps: ex.reps || 0,
+            rating: ex.rating || 0,
             volume: Number(ex.sets) * Number(ex.weight) * Number(ex.reps || 0)
           };
         }
@@ -538,7 +540,7 @@ export default function FitnessApp() {
 
   const addExercise = (part) => {
     const defaultName = settings.exercises[part]?.[0] || '';
-    setDailyExercises(prev => [ ...prev, { id: Date.now().toString(), part, name: defaultName, sets: 0, weight: 0, reps: 0 } ]);
+    setDailyExercises(prev => [ ...prev, { id: Date.now().toString(), part, name: defaultName, sets: 0, weight: 0, reps: 0, rating: 0 } ]);
     setIsDirty(true);
   };
 
@@ -961,11 +963,27 @@ export default function FitnessApp() {
                                     <button onClick={() => removeExercise(ex.id)} className="p-2 text-zinc-600 hover:text-red-400 hover:bg-red-400/10 rounded-lg transition-colors flex justify-center"><Trash2 size={16} /></button>
                                   ) : <div></div>}
                                 </div>
+                                {/* 感受度評分 */}
+                                <div className="flex items-center justify-between px-1">
+                                  <span className="text-[11px] text-zinc-500">感受度</span>
+                                  <div className="flex gap-0.5">
+                                    {[1, 2, 3, 4, 5].map(star => (
+                                      <button
+                                        key={star}
+                                        onClick={() => mainEditMode && (() => { updateExercise(ex.id, 'rating', star === ex.rating ? 0 : star); })()}
+                                        className={`p-0.5 transition-all ${mainEditMode ? 'active:scale-110' : ''}`}
+                                      >
+                                        <Star size={18} className={`${(ex.rating || 0) >= star ? 'fill-amber-400 text-amber-400' : 'text-zinc-700'} transition-colors`} />
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
                                 <div className="bg-zinc-900/80 rounded-lg p-2 text-[11px] flex justify-between items-center border border-zinc-800/50">
                                   {prevRecord ? (
                                     <div className="flex items-center gap-1.5 text-zinc-400">
                                       <History size={12} className="text-zinc-500" />
                                       <span>上次 ({prevRecord.date.substring(5)}): {prevRecord.weight}kg x {prevRecord.sets}組 x {prevRecord.reps || 0}下</span>
+                                      {prevRecord.rating > 0 && <span className="flex items-center gap-0.5 text-amber-400/70"><Star size={10} className="fill-amber-400/70" />{prevRecord.rating}</span>}
                                     </div>
                                   ) : (
                                     <div className="flex items-center gap-1.5 text-zinc-600"><History size={12} /><span>無歷史紀錄</span></div>
