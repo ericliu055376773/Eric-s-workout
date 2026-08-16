@@ -27,7 +27,8 @@ import {
   Repeat,
   StopCircle,
   Pencil,
-  Star
+  Star,
+  CalendarDays
 } from 'lucide-react';
 import { initializeApp } from 'firebase/app';
 import { 
@@ -1123,6 +1124,51 @@ export default function FitnessApp() {
                   );
                 })}
               </div>
+            </section>
+
+            {/* 訓練日誌 */}
+            <section className="bg-zinc-900 border border-zinc-800 rounded-2xl p-5 shadow-sm">
+              <h3 className="font-bold text-zinc-100 mb-4 flex items-center gap-2"><CalendarDays size={18} className="text-zinc-400" /> 訓練日誌</h3>
+              {(() => {
+                const logEntries = Object.keys(allLogs)
+                  .sort((a, b) => b.localeCompare(a))
+                  .reduce((acc, date) => {
+                    const log = allLogs[date];
+                    if (!log.trainingParts || log.trainingParts.length === 0 || (log.trainingParts.length === 1 && log.trainingParts[0] === '休息')) return acc;
+                    const parts = log.trainingParts.filter(p => p !== '休息');
+                    const totalVolume = (log.exercises || []).reduce((sum, ex) => sum + (Number(ex.sets) * Number(ex.weight) * Number(ex.reps || 0)), 0);
+                    const time = log.updatedAt ? new Date(log.updatedAt).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) : '--:--';
+                    acc.push({ date, parts, totalVolume, time });
+                    return acc;
+                  }, []);
+
+                if (logEntries.length === 0) {
+                  return <div className="text-center py-10 text-zinc-500 text-sm bg-zinc-950/50 rounded-xl border border-dashed border-zinc-800">還沒有任何訓練紀錄，<br/>回到首頁開始記錄你的訓練吧！</div>;
+                }
+
+                return (
+                  <div className="space-y-2">
+                    {logEntries.map(entry => (
+                      <div key={entry.date} className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-3.5 flex items-center gap-3">
+                        <div className="shrink-0 w-14 text-center">
+                          <div className="text-[10px] text-zinc-600 leading-tight">{entry.date.substring(0, 4)}</div>
+                          <div className="text-sm font-bold text-zinc-300 leading-tight">{entry.date.substring(5)}</div>
+                          <div className="text-[10px] text-zinc-600 leading-tight">{entry.time}</div>
+                        </div>
+                        <div className="w-px h-10 bg-zinc-800 shrink-0"></div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex flex-wrap gap-1.5 mb-1.5">
+                            {entry.parts.map(p => (
+                              <span key={p} className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-zinc-800 text-zinc-300">{p}</span>
+                            ))}
+                          </div>
+                          <div className="text-xs text-zinc-500">總重量 <span className="font-bold text-zinc-200 text-sm">{entry.totalVolume.toLocaleString()}</span> kg</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
             </section>
           </div>
         ) : view === 'weightAnalytics' ? (
