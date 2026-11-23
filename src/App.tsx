@@ -154,6 +154,8 @@ export default function FitnessApp() {
 
   const [analysisPart, setAnalysisPart] = useState('胸');
   const [draggedPeriod, setDraggedPeriod] = useState(null); 
+  const [journalExpanded, setJournalExpanded] = useState(false); // 訓練日誌是否展開 7 日前紀錄
+  const [journalDetail, setJournalDetail] = useState(null); // { date, part } 訓練日誌明細彈窗
 
   function getTodayString() {
     const today = new Date();
@@ -785,6 +787,68 @@ export default function FitnessApp() {
     <div className="min-h-screen bg-zinc-950 text-zinc-100 font-sans pb-28 relative">
       
       {/* 計時器時間到遮罩 — 必須手動關閉 */}
+      {/* 訓練日誌：部位明細彈窗 */}
+      {journalDetail && (() => {
+        const { date, part } = journalDetail;
+        const vol = (ex) => (Number(ex.sets) || 0) * (Number(ex.weight) || 0) * (Number(ex.reps) || 0);
+        const detailsOf = (d) => (allLogs[d]?.exercises || []).filter(ex => ex.part === part);
+        const current = detailsOf(date);
+        const prevDate = Object.keys(allLogs)
+          .filter(d => d < date && detailsOf(d).length > 0)
+          .sort((a, b) => b.localeCompare(a))[0];
+        const blocks = [
+          { label: '本次訓練', d: date, list: current, accent: true },
+          { label: '前一次訓練', d: prevDate, list: prevDate ? detailsOf(prevDate) : [], accent: false }
+        ];
+        return (
+          <div className="fixed inset-0 z-[90] bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-4" onClick={() => setJournalDetail(null)}>
+            <div className="w-full max-w-md max-h-[85vh] overflow-y-auto bg-zinc-900 border border-zinc-700 rounded-2xl p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <div className="text-lg font-bold text-zinc-100">【{part}】訓練明細</div>
+                  <div className="text-xs text-zinc-500">{date}</div>
+                </div>
+                <button onClick={() => setJournalDetail(null)} className="p-2 rounded-full text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"><X size={20} /></button>
+              </div>
+              <div className="space-y-3">
+                {blocks.map(({ label, d, list, accent }) => {
+                  const total = list.reduce((sum, ex) => sum + vol(ex), 0);
+                  return (
+                    <div key={label} className={`rounded-xl border p-3 ${accent ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-zinc-800 bg-zinc-950'}`}>
+                      <div className="flex items-center justify-between mb-2">
+                        <span className={`text-xs font-bold ${accent ? 'text-emerald-400' : 'text-zinc-400'}`}>{label}</span>
+                        <span className="text-[10px] text-zinc-500">{d || '--'}</span>
+                      </div>
+                      {list.length === 0 ? (
+                        <div className="text-xs text-zinc-600 text-center py-2">無紀錄</div>
+                      ) : (
+                        <>
+                          <div className="divide-y divide-zinc-800">
+                            {list.map((ex, i) => (
+                              <div key={ex.id || i} className="flex items-center justify-between gap-2 py-1.5">
+                                <div className="min-w-0">
+                                  <div className="text-sm text-zinc-200 truncate">{ex.name || '未命名動作'}</div>
+                                  <div className="text-[11px] text-zinc-500 font-mono">{Number(ex.sets) || 0} 組 × {Number(ex.weight) || 0} kg × {Number(ex.reps) || 0} 下</div>
+                                </div>
+                                <div className={`text-sm font-bold font-mono shrink-0 ${accent ? 'text-emerald-400' : 'text-zinc-300'}`}>{vol(ex).toLocaleString()}</div>
+                              </div>
+                            ))}
+                          </div>
+                          <div className="flex items-center justify-between pt-2 mt-1 border-t border-zinc-700">
+                            <span className="text-xs text-zinc-400">合計</span>
+                            <span className={`text-sm font-black font-mono ${accent ? 'text-emerald-400' : 'text-zinc-200'}`}>{total.toLocaleString()} kg</span>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {isTimerAlarm && (
         <div className="fixed inset-0 z-[100] bg-zinc-950/95 backdrop-blur-md flex flex-col items-center justify-center p-6 animate-in fade-in duration-300">
           <div className="text-zinc-400 font-bold mb-6 flex items-center gap-2 text-xl tracking-widest">
@@ -1084,6 +1148,88 @@ export default function FitnessApp() {
           </>
         ) : view === 'trainingAnalytics' ? (
           <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+            {/* 訓練日誌 */}
+            <section className="bg-zinc-900 border border-zinc-800 rounded-2xl p-5 shadow-sm">
+              <h3 className="font-bold text-zinc-100 mb-4 flex items-center gap-2"><CalendarDays size={18} className="text-zinc-400" /> 訓練日誌 <span className="text-xs font-normal text-zinc-500">近 7 日</span></h3>
+              {(() => {
+                const logEntries = Object.keys(allLogs)
+                  .sort((a, b) => b.localeCompare(a))
+                  .reduce((acc, date) => {
+                    const log = allLogs[date];
+                    if (!log.trainingParts || log.trainingParts.length === 0 || (log.trainingParts.length === 1 && log.trainingParts[0] === '休息')) return acc;
+                    const parts = log.trainingParts.filter(p => p !== '休息');
+                    const totalVolume = (log.exercises || []).reduce((sum, ex) => sum + (Number(ex.sets) * Number(ex.weight) * Number(ex.reps || 0)), 0);
+                    const partVolumes = parts.map(p => ({
+                      part: p,
+                      volume: (log.exercises || []).filter(ex => ex.part === p).reduce((sum, ex) => sum + (Number(ex.sets) * Number(ex.weight) * Number(ex.reps || 0)), 0)
+                    }));
+                    const time = log.updatedAt ? new Date(log.updatedAt).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) : '--:--';
+                    acc.push({ date, parts, partVolumes, totalVolume, time });
+                    return acc;
+                  }, []);
+
+                if (logEntries.length === 0) {
+                  return <div className="text-center py-10 text-zinc-500 text-sm bg-zinc-950/50 rounded-xl border border-dashed border-zinc-800">還沒有任何訓練紀錄，<br/>回到首頁開始記錄你的訓練吧！</div>;
+                }
+
+                const cutoff = (() => {
+                  const d = new Date(getTodayString());
+                  d.setDate(d.getDate() - 6);
+                  return d.toISOString().split('T')[0];
+                })();
+                const recentEntries = logEntries.filter(e => e.date >= cutoff);
+                const olderEntries = logEntries.filter(e => e.date < cutoff);
+                const renderCard = (entry) => (
+                      <div key={entry.date} className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-3.5 flex items-center gap-3">
+                        <div className="shrink-0 w-14 text-center">
+                          <div className="text-[10px] text-zinc-600 leading-tight">{entry.date.substring(0, 4)}</div>
+                          <div className="text-sm font-bold text-zinc-300 leading-tight">{entry.date.substring(5)}</div>
+                          <div className="text-[10px] text-zinc-600 leading-tight">{entry.time}</div>
+                        </div>
+                        <div className="w-px h-10 bg-zinc-800 shrink-0"></div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex flex-wrap gap-1.5">
+                            {entry.partVolumes.map(({ part: p, volume }) => (
+                              <button
+                                key={p}
+                                onClick={() => setJournalDetail({ date: entry.date, part: p })}
+                                className="flex flex-col items-start px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 active:scale-95 transition-all text-left"
+                              >
+                                <span className="text-[11px] font-bold text-zinc-200 leading-tight">{p}</span>
+                                <span className="text-[10px] font-mono text-zinc-400 leading-tight">{volume.toLocaleString()} kg</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="shrink-0 text-right pl-2">
+                          <div className="text-[10px] text-zinc-500 leading-tight">總重量</div>
+                          <div className="text-base font-bold text-emerald-400 font-mono leading-tight">{entry.totalVolume.toLocaleString()}</div>
+                          <div className="text-[10px] text-zinc-500 leading-tight">kg</div>
+                        </div>
+                      </div>
+                );
+
+                return (
+                  <div className="space-y-2">
+                    {recentEntries.length === 0 ? (
+                      <div className="text-center py-4 text-zinc-500 text-xs bg-zinc-950/50 rounded-xl border border-dashed border-zinc-800">近 7 日沒有訓練紀錄</div>
+                    ) : recentEntries.map(renderCard)}
+                    {journalExpanded && olderEntries.map(renderCard)}
+                    {olderEntries.length > 0 && (
+                      <button
+                        onClick={() => setJournalExpanded(v => !v)}
+                        className="w-full flex items-center justify-center gap-1 py-2.5 rounded-xl text-xs font-bold text-zinc-400 bg-zinc-950/50 border border-zinc-800 hover:text-emerald-400 hover:border-zinc-700 transition-colors"
+                      >
+                        {journalExpanded
+                          ? <>收合 <ChevronRight size={14} className="-rotate-90" /></>
+                          : <>顯示更早的紀錄（{olderEntries.length} 筆） <ChevronRight size={14} className="rotate-90" /></>}
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
+            </section>
+
             <section className="bg-zinc-900 border border-zinc-800 rounded-2xl p-5 shadow-sm">
               <div className="flex items-center gap-2 mb-4">
                 <Activity className="text-emerald-400" size={20} />
@@ -1174,51 +1320,6 @@ export default function FitnessApp() {
                   );
                 })}
               </div>
-            </section>
-
-            {/* 訓練日誌 */}
-            <section className="bg-zinc-900 border border-zinc-800 rounded-2xl p-5 shadow-sm">
-              <h3 className="font-bold text-zinc-100 mb-4 flex items-center gap-2"><CalendarDays size={18} className="text-zinc-400" /> 訓練日誌</h3>
-              {(() => {
-                const logEntries = Object.keys(allLogs)
-                  .sort((a, b) => b.localeCompare(a))
-                  .reduce((acc, date) => {
-                    const log = allLogs[date];
-                    if (!log.trainingParts || log.trainingParts.length === 0 || (log.trainingParts.length === 1 && log.trainingParts[0] === '休息')) return acc;
-                    const parts = log.trainingParts.filter(p => p !== '休息');
-                    const totalVolume = (log.exercises || []).reduce((sum, ex) => sum + (Number(ex.sets) * Number(ex.weight) * Number(ex.reps || 0)), 0);
-                    const time = log.updatedAt ? new Date(log.updatedAt).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) : '--:--';
-                    acc.push({ date, parts, totalVolume, time });
-                    return acc;
-                  }, []);
-
-                if (logEntries.length === 0) {
-                  return <div className="text-center py-10 text-zinc-500 text-sm bg-zinc-950/50 rounded-xl border border-dashed border-zinc-800">還沒有任何訓練紀錄，<br/>回到首頁開始記錄你的訓練吧！</div>;
-                }
-
-                return (
-                  <div className="space-y-2">
-                    {logEntries.map(entry => (
-                      <div key={entry.date} className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-3.5 flex items-center gap-3">
-                        <div className="shrink-0 w-14 text-center">
-                          <div className="text-[10px] text-zinc-600 leading-tight">{entry.date.substring(0, 4)}</div>
-                          <div className="text-sm font-bold text-zinc-300 leading-tight">{entry.date.substring(5)}</div>
-                          <div className="text-[10px] text-zinc-600 leading-tight">{entry.time}</div>
-                        </div>
-                        <div className="w-px h-10 bg-zinc-800 shrink-0"></div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex flex-wrap gap-1.5 mb-1.5">
-                            {entry.parts.map(p => (
-                              <span key={p} className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-zinc-800 text-zinc-300">{p}</span>
-                            ))}
-                          </div>
-                          <div className="text-xs text-zinc-500">總重量 <span className="font-bold text-zinc-200 text-sm">{entry.totalVolume.toLocaleString()}</span> kg</div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                );
-              })()}
             </section>
           </div>
         ) : view === 'weightAnalytics' ? (
