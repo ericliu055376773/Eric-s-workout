@@ -370,9 +370,24 @@ export default function FitnessApp() {
     const actualPreviousDate = previousLog ? previousLog.date : '--';
     const diff = actualCurrentVolume - actualPreviousVolume;
 
+    // 明細：每個動作的 組數 × 重量 × 次數
+    const toDetails = (exercises) => (exercises || [])
+      .filter(ex => ex.part === analysisPart)
+      .map(ex => ({
+        id: ex.id,
+        name: ex.name || '未命名動作',
+        sets: Number(ex.sets) || 0,
+        weight: Number(ex.weight) || 0,
+        reps: Number(ex.reps) || 0,
+        volume: (Number(ex.sets) || 0) * (Number(ex.weight) || 0) * (Number(ex.reps) || 0)
+      }));
+    const currentExercises = actualCurrentDate === selectedDate && actualCurrentVolume === todayLogTempVolume && trainingParts.includes(analysisPart) && todayLogTempVolume > 0
+      ? dailyExercises
+      : currentLog?.exercises;
+
     return {
-      current: { volume: actualCurrentVolume, date: actualCurrentDate },
-      previous: { volume: actualPreviousVolume, date: actualPreviousDate },
+      current: { volume: actualCurrentVolume, date: actualCurrentDate, details: toDetails(currentExercises) },
+      previous: { volume: actualPreviousVolume, date: actualPreviousDate, details: toDetails(previousLog?.exercises) },
       diff: Math.abs(diff),
       isIncrease: diff > 0,
       isDecrease: diff < 0
@@ -1096,6 +1111,41 @@ export default function FitnessApp() {
                     <div className="text-[10px] text-emerald-500 mb-1">最新紀錄 ({partAnalytics.current.date})</div>
                     <div className="text-xl font-bold text-emerald-400">{partAnalytics.current.volume.toLocaleString()}</div>
                   </div>
+                </div>
+                {/* 動作明細 */}
+                <div className="space-y-3">
+                  {[
+                    { label: '上次紀錄明細', data: partAnalytics.previous, accent: false },
+                    { label: '最新紀錄明細', data: partAnalytics.current, accent: true }
+                  ].map(({ label, data, accent }) => (
+                    <div key={label} className={`rounded-lg border p-3 ${accent ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-zinc-800 bg-zinc-900'}`}>
+                      <div className="flex items-center justify-between mb-2">
+                        <span className={`text-xs font-bold ${accent ? 'text-emerald-400' : 'text-zinc-400'}`}>{label}</span>
+                        <span className="text-[10px] text-zinc-500">{data.date}</span>
+                      </div>
+                      {data.details.length === 0 ? (
+                        <div className="text-xs text-zinc-600 text-center py-2">無紀錄</div>
+                      ) : (
+                        <>
+                          <div className="divide-y divide-zinc-800">
+                            {data.details.map((d, i) => (
+                              <div key={d.id || i} className="flex items-center justify-between gap-2 py-1.5">
+                                <div className="min-w-0">
+                                  <div className="text-sm text-zinc-200 truncate">{d.name}</div>
+                                  <div className="text-[11px] text-zinc-500 font-mono">{d.sets} 組 × {d.weight} kg × {d.reps} 下</div>
+                                </div>
+                                <div className={`text-sm font-bold font-mono shrink-0 ${accent ? 'text-emerald-400' : 'text-zinc-300'}`}>{d.volume.toLocaleString()}</div>
+                              </div>
+                            ))}
+                          </div>
+                          <div className="flex items-center justify-between pt-2 mt-1 border-t border-zinc-700">
+                            <span className="text-xs text-zinc-400">合計</span>
+                            <span className={`text-sm font-black font-mono ${accent ? 'text-emerald-400' : 'text-zinc-200'}`}>{data.volume.toLocaleString()} kg</span>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  ))}
                 </div>
                 <div className="pt-2 flex justify-center">
                    {partAnalytics.current.date === '--' && partAnalytics.previous.date === '--' ? (
