@@ -2021,11 +2021,30 @@ function BrandPrepApp({ user, onExit }) {
   const trashBtn = (onClick, size = 14) => (
     <button onClick={onClick} className="shrink-0 p-1.5 rounded-lg text-zinc-600 hover:text-red-400 hover:bg-zinc-800 transition-colors"><Trash2 size={size} /></button>
   );
-  const chevron = (id) => (
-    <button onClick={() => toggleCollapse(id)} className="shrink-0 p-1 -ml-1 text-zinc-500 hover:text-zinc-300">
-      <ChevronDown size={18} className={`transition-transform ${collapsed[id] ? '-rotate-90' : ''}`} />
+  const chevron = (id, small = false) => (
+    <button
+      onClick={() => toggleCollapse(id)}
+      className={`shrink-0 flex items-center justify-center rounded-lg border transition-colors ${small ? 'w-6 h-6' : 'w-7 h-7'} ${collapsed[id] ? 'bg-amber-500/10 border-amber-500/30 text-amber-400' : 'bg-zinc-800/80 border-zinc-700/60 text-zinc-400 hover:text-zinc-200'}`}
+      title={collapsed[id] ? '展開' : '收合'}
+    >
+      <ChevronDown size={small ? 14 : 16} className={`transition-transform ${collapsed[id] ? '-rotate-90' : ''}`} />
     </button>
   );
+
+  // 全部展開 / 全部收合
+  const allCategoryIds = useMemo(() => {
+    const ids = [];
+    const walk = (list, depth) => list.forEach(n => {
+      if (depth < BRAND_LEAF_DEPTH) { ids.push(n.id); walk(n.children || [], depth + 1); }
+    });
+    walk(nodes, 0);
+    return ids;
+  }, [nodes]);
+  const setAllCollapsed = (value) => {
+    const next = value ? Object.fromEntries(allCategoryIds.map(id => [id, true])) : {};
+    setCollapsed(next);
+    try { localStorage.setItem('brandCollapsed', JSON.stringify(next)); } catch {}
+  };
   const moveSelect = (path, node) => {
     const depth = path.length - 1;
     if (depth === 0) return null;
@@ -2045,13 +2064,26 @@ function BrandPrepApp({ user, onExit }) {
     );
   };
 
-  // 各層的外觀
-  const titleCls = [
-    'flex-1 text-2xl font-black text-white',
-    'flex-1 text-xl font-black text-zinc-50',
-    'flex-1 text-lg font-bold text-amber-400',
-    'flex-1 text-base font-bold text-zinc-100'
+  // 各層的外觀：每一層用不同顏色與形狀，一眼就能分辨
+  // 總分類＝金色實心橫幅、大分類＝藍色、中分類＝紫色卡片、小分類＝灰色小卡
+  const LEVEL_THEME = [
+    { title: 'text-xl font-black text-zinc-950', tag: 'bg-zinc-950/15 text-zinc-900 border-zinc-950/20', count: 'text-zinc-900/70', chevron: 'bg-zinc-950/10 border-zinc-950/20 text-zinc-900 hover:bg-zinc-950/20', trash: 'text-zinc-800/70 hover:text-red-700 hover:bg-zinc-950/10' },
+    { title: 'text-lg font-black text-sky-200', tag: 'bg-sky-500/15 text-sky-300 border-sky-500/30', count: 'text-sky-300/70', chevron: 'bg-sky-500/10 border-sky-500/30 text-sky-300 hover:bg-sky-500/20', trash: 'text-sky-200/40 hover:text-red-400 hover:bg-zinc-800' },
+    { title: 'text-base font-bold text-violet-200', tag: 'bg-violet-500/15 text-violet-300 border-violet-500/30', count: 'text-violet-300/70', chevron: 'bg-violet-500/10 border-violet-500/30 text-violet-300 hover:bg-violet-500/20', trash: 'text-violet-200/40 hover:text-red-400 hover:bg-zinc-800' },
+    { title: 'text-sm font-bold text-zinc-100', tag: 'bg-zinc-800 text-zinc-400 border-zinc-700', count: 'text-zinc-500', chevron: 'bg-zinc-800/80 border-zinc-700/60 text-zinc-400 hover:text-zinc-200', trash: 'text-zinc-600 hover:text-red-400 hover:bg-zinc-800' }
   ];
+  const levelTag = (depth) => (
+    <span className={`shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded-md border leading-none ${LEVEL_THEME[depth].tag}`}>{BRAND_LEVEL_NAMES[depth]}</span>
+  );
+  const themedChevron = (id, depth) => (
+    <button
+      onClick={() => toggleCollapse(id)}
+      className={`shrink-0 flex items-center justify-center rounded-lg border transition-colors ${depth === 3 ? 'w-6 h-6' : 'w-7 h-7'} ${LEVEL_THEME[depth].chevron}`}
+      title={collapsed[id] ? '展開' : '收合'}
+    >
+      <ChevronDown size={depth === 3 ? 14 : 16} className={`transition-transform ${collapsed[id] ? '-rotate-90' : ''}`} />
+    </button>
+  );
 
   const renderLeaf = (leaf, path) => {
     if (!brandLeafMatches(leaf, filter)) return null;
@@ -2113,17 +2145,24 @@ function BrandPrepApp({ user, onExit }) {
     if (filter !== 'all' && !brandHasMatch(node, depth, filter)) return null;
     const children = node.children || [];
     const childName = BRAND_LEVEL_NAMES[depth + 1];
-    const isCollapsed = depth <= 2 && collapsed[node.id];
+    const isCollapsed = !!collapsed[node.id];
+    const theme = LEVEL_THEME[depth];
+    const total = countLeaves(node, depth);
+    const allDone = total > 0 && countDone(node, depth) === total;
     const titleRow = (
-      <div className={`flex items-center gap-2 ${depth === 2 ? 'px-4 py-3.5 border-b border-zinc-800/70' : depth < 2 ? 'px-1' : ''}`}>
-        {depth <= 2 && chevron(node.id)}
-        {depth === 0 && <div className="w-2 h-7 rounded-full bg-amber-300 shrink-0"></div>}
-        {depth === 1 && <div className="w-1.5 h-6 rounded-full bg-amber-500 shrink-0"></div>}
-        {depth === 3 && <div className="w-1 h-4 rounded-full bg-amber-500/70 shrink-0"></div>}
-        <BrandEditableTitle value={node.name} editable={editMode} onSave={(n) => updateAt(path, x => ({ ...x, name: n }))} className={titleCls[depth]} />
-        {depth <= 2 && <span className={`shrink-0 text-xs font-mono ${countLeaves(node, depth) > 0 && countDone(node, depth) === countLeaves(node, depth) ? 'text-emerald-400' : 'text-zinc-500'}`}>{progressText(node, depth)}</span>}
+      <div className="flex items-center gap-2 min-w-0">
+        {themedChevron(node.id, depth)}
+        {editMode ? (
+          <BrandEditableTitle value={node.name} onSave={(n) => updateAt(path, x => ({ ...x, name: n }))} className={`flex-1 ${theme.title}`} />
+        ) : (
+          <button onClick={() => toggleCollapse(node.id)} className={`flex-1 min-w-0 text-left truncate ${theme.title}`}>{node.name}</button>
+        )}
+        {levelTag(depth)}
+        <span className={`shrink-0 text-xs font-mono font-bold ${allDone ? (depth === 0 ? 'text-emerald-800' : 'text-emerald-400') : theme.count}`}>{allDone ? '✓ ' : ''}{progressText(node, depth)}</span>
         {editMode && moveSelect(path, node)}
-        {editMode && trashBtn(() => remove(path, node), depth <= 2 ? 15 : 14)}
+        {editMode && (
+          <button onClick={() => remove(path, node)} className={`shrink-0 p-1.5 rounded-lg transition-colors ${theme.trash}`}><Trash2 size={depth === 3 ? 14 : 15} /></button>
+        )}
       </div>
     );
     const addRow = editMode && (
@@ -2134,32 +2173,42 @@ function BrandPrepApp({ user, onExit }) {
     );
     const kids = children.map(c => renderNode(c, [...path, c.id]));
 
-    if (depth === 3) {
+    if (depth === 0) {
+      // 總分類：金色實心橫幅
       return (
-        <div key={node.id} className="bg-zinc-950 border border-zinc-800/80 rounded-xl p-3 space-y-2.5">
-          {titleRow}
-          {(children.length > 0 || editMode) && <div className="space-y-1.5 pl-3">{kids}{addRow}</div>}
-        </div>
+        <section key={node.id} className="space-y-3">
+          <div className="bg-gradient-to-r from-amber-400 to-amber-300 rounded-2xl px-3 py-3 shadow-lg shadow-amber-500/10">{titleRow}</div>
+          {!isCollapsed && <div className="space-y-4">{empty}{kids}{addRow}</div>}
+        </section>
+      );
+    }
+    if (depth === 1) {
+      // 大分類：藍色標題列＋藍色左側線
+      return (
+        <section key={node.id} className="space-y-3">
+          <div className="bg-sky-500/10 border border-sky-500/30 rounded-xl px-3 py-2.5">{titleRow}</div>
+          {!isCollapsed && (
+            <div className="space-y-3 ml-3 pl-3 border-l-2 border-sky-500/25">{empty}{kids}{addRow}</div>
+          )}
+        </section>
       );
     }
     if (depth === 2) {
+      // 中分類：紫色外框卡片
       return (
-        <div key={node.id} className="bg-zinc-900 border border-zinc-800 rounded-2xl overflow-hidden">
-          {titleRow}
-          {!isCollapsed && <div className="p-4 space-y-3">{empty}{kids}{addRow}</div>}
+        <div key={node.id} className="bg-zinc-900 border border-violet-500/30 rounded-2xl overflow-hidden">
+          <div className={`bg-violet-500/10 px-3 py-2.5 ${isCollapsed ? '' : 'border-b border-violet-500/20'}`}>{titleRow}</div>
+          {!isCollapsed && <div className="p-3 space-y-2.5">{empty}{kids}{addRow}</div>}
         </div>
       );
     }
-    // depth 0（總分類）、1（大分類）
+    // depth 3 小分類：灰色小卡
     return (
-      <section key={node.id} className="space-y-3">
+      <div key={node.id} className="bg-zinc-950 border border-zinc-800 rounded-xl p-2.5 space-y-2">
         {titleRow}
-        {!isCollapsed && (
-          <div className={`space-y-3 border-l ml-3 ${depth === 0 ? 'pl-2 border-amber-300/30' : 'pl-3 border-amber-500/20'}`}>
-            {empty}{kids}{addRow}
-          </div>
-        )}
-      </section>
+        {!isCollapsed && (children.length > 0 || editMode) && <div className="space-y-1.5 pl-2">{kids}{addRow}</div>}
+        {!isCollapsed && !editMode && children.length === 0 && <div className="text-xs text-zinc-600 pl-8">尚無品項</div>}
+      </div>
     );
   };
 
@@ -2214,6 +2263,13 @@ function BrandPrepApp({ user, onExit }) {
             {[['all', `全部 ${totalItems}`], ['todo', `未處理 ${totalItems - totalDone}`], ['done', `已處理 ${totalDone}`]].map(([k, label]) => (
               <button key={k} onClick={() => setFilter(k)} className={`flex-1 py-2 rounded-lg transition-colors ${filter === k ? (k === 'done' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-zinc-700 text-zinc-100') : 'text-zinc-500 hover:text-zinc-300'}`}>{label}</button>
             ))}
+          </div>
+        )}
+
+        {loaded && allCategoryIds.length > 0 && (
+          <div className="flex justify-end gap-2 -mt-4">
+            <button onClick={() => setAllCollapsed(false)} className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-zinc-400 bg-zinc-900 border border-zinc-800 hover:text-zinc-200"><ChevronDown size={12} /> 全部展開</button>
+            <button onClick={() => setAllCollapsed(true)} className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-zinc-400 bg-zinc-900 border border-zinc-800 hover:text-zinc-200"><ChevronDown size={12} className="-rotate-90" /> 全部收合</button>
           </div>
         )}
 
