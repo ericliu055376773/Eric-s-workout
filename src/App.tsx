@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   ChevronLeft, 
   ChevronRight, 
@@ -1720,6 +1720,22 @@ function extractUrl(text) {
   return t;
 }
 
+// 只找文字中「明確的」網址（http/https 開頭），找不到回傳空字串
+function findUrlIn(text) {
+  const m = (text || '').match(/https?:\/\/[^\s，。、「」『』【】（）()<>"'”“]+/i);
+  return m ? m[0] : '';
+}
+// 把「名稱＋網址」拆開：網址放進連結，剩下的文字當名稱（沒有文字就用網站名稱）
+function splitNameAndUrl(text) {
+  const url = findUrlIn(text);
+  if (!url) return { name: text, link: '' };
+  let rest = text.replace(url, '').replace(/[\s:：\-–|｜]+$/, '').replace(/^[\s:：\-–|｜]+/, '').trim();
+  if (!rest) {
+    try { rest = new URL(url).hostname.replace(/^www\./, ''); } catch { rest = url; }
+  }
+  return { name: rest, link: url };
+}
+
 // ---- 舊版資料轉換 ----
 function itemsToTree(items) {
   const tree = [];
@@ -1955,7 +1971,8 @@ function BrandPrepApp({ user, onExit }) {
   const addChild = (parentPath, name) => {
     const depth = parentPath.length;
     if (depth === 0 && nodes.some(n => n.name === name)) { alert(`${BRAND_LEVEL_NAMES[0]}「${name}」已存在`); return false; }
-    const node = depth === BRAND_LEAF_DEPTH ? { id: brandUid(), name, link: '' } : { id: brandUid(), name, children: [] };
+    // 品項名稱裡如果有網址，自動放進連結欄
+    const node = depth === BRAND_LEAF_DEPTH ? { id: brandUid(), ...splitNameAndUrl(name) } : { id: brandUid(), name, children: [] };
     save(brandAppendAt(nodes, parentPath, node));
   };
 
@@ -2009,6 +2026,105 @@ function BrandPrepApp({ user, onExit }) {
     }
     if (people.length === 0) { markDone(path, ''); return; }
     setPickerFor(pickerFor === leaf.id ? null : leaf.id);
+  };
+
+  // ---- 拖曳排序（同一層內調整順序；編輯模式、顯示「全部」時可用） ----
+  const [drag, setDrag] = useState(null); // { key, parentPath, id, siblings, over }
+  const dragRef = useRef(null);
+  const rowRefs = useRef({});
+  const canDrag = editMode && filter === 'all';
+
+  const getSiblings = (parentPath) => {
+    let list = nodes;
+    for (const id of parentPath) {
+      const n = list.find(x => x.id === id);
+      list = n ? (n.children || []) : [];
+    }
+    return list;
+  };
+  const dragResultOrder = (d) => {
+    const others = d.siblings.filter(x => x !== d.id);
+    others.splice(d.over, 0, d.id);
+    return others;
+  };
+
+  const startDrag = (e, parentPath, id) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const siblings = getSiblings(parentPath).map(n => n.id);
+    const d = { key: parentPath.join('/'), parentPath, id, siblings, over: siblings.indexOf(id) };
+    dragRef.current = d;
+    setDrag(d);
+    document.body.style.userSelect = 'none';
+
+    const onMove = (ev) => {
+      const cur = dragRef.current;
+      if (!cur) return;
+      ev.preventDefault();
+      const y = ev.clientY;
+      let over = 0;
+      cur.siblings.forEach(x => {
+        if (x === cur.id) return;
+        const el = rowRefs.current[x];
+        if (!el) return;
+        const r = el.getBoundingClientRect();
+        if (r.top + r.height / 2 < y) over++;
+      });
+      if (over !== cur.over) { dragRef.current = { ...cur, over }; setDrag(dragRef.current); }
+      // 拖到畫面邊緣時自動捲動
+      if (y < 90) window.scrollBy(0, -14);
+      else if (y > window.innerHeight - 90) window.scrollBy(0, 14);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      document.body.style.userSelect = '';
+      const cur = dragRef.current;
+      dragRef.current = null;
+      setDrag(null);
+      if (!cur) return;
+      const order = dragResultOrder(cur);
+      if (order.join() === cur.siblings.join()) return;
+      const reorder = (list) => order.map(id => list.find(n => n.id === id)).filter(Boolean);
+      if (cur.parentPath.length === 0) save(reorder(nodes));
+      else updateAt(cur.parentPath, p => ({ ...p, children: reorder(p.children || []) }));
+    };
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const dragHandle = (parentPath, id, light = false) => canDrag && (
+    <button
+      onPointerDown={(e) => startDrag(e, parentPath, id)}
+      style={{ touchAction: 'none' }}
+      className={`shrink-0 -ml-1 p-1 rounded-md cursor-grab active:cursor-grabbing ${light ? 'text-zinc-900/60 hover:text-zinc-900' : 'text-zinc-500 hover:text-zinc-200'}`}
+      title="按住拖曳調整順序"
+    >
+      <GripVertical size={16} />
+    </button>
+  );
+
+  // 把同一層的每個項目包起來：記錄位置、拖曳中變淡、顯示插入位置的線
+  const renderSiblings = (parentPath, list, render) => {
+    const key = parentPath.join('/');
+    const active = drag && drag.key === key;
+    const changed = active && dragResultOrder(drag).join() !== drag.siblings.join();
+    const others = active ? drag.siblings.filter(x => x !== drag.id) : [];
+    const line = <div className="h-1 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.6)] my-1"></div>;
+    return list.map((c) => {
+      const el = render(c);
+      if (!el) return null;
+      const oi = others.indexOf(c.id);
+      return (
+        <div key={c.id} ref={(r) => { if (r) rowRefs.current[c.id] = r; else delete rowRefs.current[c.id]; }} className={active && drag.id === c.id ? 'opacity-40' : ''}>
+          {changed && oi !== -1 && oi === drag.over && line}
+          {el}
+          {changed && oi !== -1 && oi === others.length - 1 && drag.over === others.length && line}
+        </div>
+      );
+    });
   };
 
   const totalItems = nodes.reduce((s, n) => s + countLeaves(n, 0), 0);
@@ -2087,10 +2203,12 @@ function BrandPrepApp({ user, onExit }) {
 
   const renderLeaf = (leaf, path) => {
     if (!brandLeafMatches(leaf, filter)) return null;
-    const href = extractUrl(leaf.link);
+    // 連結欄是空的、但名稱裡有網址（例如直接把網址打在名稱）也能點開
+    const href = extractUrl(leaf.link) || findUrlIn(leaf.name);
     return (
       <div key={leaf.id} className="space-y-1">
       <div className="flex items-center gap-2">
+        {dragHandle(path.slice(0, -1), leaf.id)}
         <button
           onClick={() => toggleDone(path, leaf)}
           className={`shrink-0 w-5 h-5 rounded-md border flex items-center justify-center transition-colors ${leaf.done ? 'bg-emerald-500 border-emerald-500 text-zinc-950' : pickerFor === leaf.id ? 'border-emerald-400 bg-emerald-500/10' : 'border-zinc-600 hover:border-emerald-400'}`}
@@ -2098,7 +2216,7 @@ function BrandPrepApp({ user, onExit }) {
         >
           {leaf.done && <Check size={14} strokeWidth={3} />}
         </button>
-        <BrandEditableTitle value={leaf.name} editable={editMode} onSave={(n) => updateAt(path, x => ({ ...x, name: n }))} className={`shrink-0 max-w-[34%] text-sm ${leaf.done ? 'text-zinc-500' : 'text-zinc-200'}`} />
+        <BrandEditableTitle value={leaf.name} editable={editMode} onSave={(n) => updateAt(path, x => (!x.link && findUrlIn(n)) ? { ...x, ...splitNameAndUrl(n) } : { ...x, name: n })} className={`shrink-0 max-w-[34%] text-sm ${leaf.done ? 'text-zinc-500' : 'text-zinc-200'}`} />
         {editMode ? (
           <>
             <BrandLinkInput value={leaf.link} onSave={(link) => updateAt(path, x => ({ ...x, link }))} />
@@ -2151,11 +2269,15 @@ function BrandPrepApp({ user, onExit }) {
     const allDone = total > 0 && countDone(node, depth) === total;
     const titleRow = (
       <div className="flex items-center gap-2 min-w-0">
+        {dragHandle(path.slice(0, -1), node.id, depth === 0)}
         {themedChevron(node.id, depth)}
         {editMode ? (
           <BrandEditableTitle value={node.name} onSave={(n) => updateAt(path, x => ({ ...x, name: n }))} className={`flex-1 ${theme.title}`} />
         ) : (
           <button onClick={() => toggleCollapse(node.id)} className={`flex-1 min-w-0 text-left truncate ${theme.title}`}>{node.name}</button>
+        )}
+        {!editMode && findUrlIn(node.name) && (
+          <a href={findUrlIn(node.name)} target="_blank" rel="noopener noreferrer" className={`shrink-0 p-1 rounded-md ${depth === 0 ? 'text-zinc-900 hover:bg-zinc-950/10' : 'text-sky-400 hover:bg-sky-500/10'}`} title="開啟連結"><ExternalLink size={15} /></a>
         )}
         {levelTag(depth)}
         <span className={`shrink-0 text-xs font-mono font-bold ${allDone ? (depth === 0 ? 'text-emerald-800' : 'text-emerald-400') : theme.count}`}>{allDone ? '✓ ' : ''}{progressText(node, depth)}</span>
@@ -2171,7 +2293,7 @@ function BrandPrepApp({ user, onExit }) {
     const empty = !editMode && children.length === 0 && (
       <div className="text-xs text-zinc-600 py-1.5 pl-1">尚無{childName}</div>
     );
-    const kids = children.map(c => renderNode(c, [...path, c.id]));
+    const kids = renderSiblings(path, children, c => renderNode(c, [...path, c.id]));
 
     if (depth === 0) {
       // 總分類：金色實心橫幅
@@ -2280,7 +2402,7 @@ function BrandPrepApp({ user, onExit }) {
         ) : filter !== 'all' && !nodes.some(n => brandHasMatch(n, 0, filter)) ? (
           <div className="text-center py-8 text-zinc-500 text-sm">{filter === 'todo' ? '全部都處理完了 🎉' : '還沒有已處理的品項'}</div>
         ) : (
-          nodes.map(n => renderNode(n, [n.id]))
+          renderSiblings([], nodes, n => renderNode(n, [n.id]))
         )}
 
         {editMode && nodes.length > 0 && (
