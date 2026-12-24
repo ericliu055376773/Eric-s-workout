@@ -1780,19 +1780,26 @@ function brandAppendAt(list, parentPath, node) {
   if (parentPath.length === 0) return [...list, node];
   return brandMapPath(list, parentPath, p => ({ ...p, children: [...(p.children || []), node] }));
 }
+// 計算進度：每個品項算 1 項；底下沒有東西的分類本身也算 1 項（可直接打勾完成）
 function countLeaves(node, depth) {
   if (depth === BRAND_LEAF_DEPTH) return 1;
-  return (node.children || []).reduce((s, c) => s + countLeaves(c, depth + 1), 0);
+  const kids = node.children || [];
+  if (kids.length === 0) return 1;
+  return kids.reduce((s, c) => s + countLeaves(c, depth + 1), 0);
 }
 function countDone(node, depth) {
   if (depth === BRAND_LEAF_DEPTH) return node.done ? 1 : 0;
-  return (node.children || []).reduce((s, c) => s + countDone(c, depth + 1), 0);
+  const kids = node.children || [];
+  if (kids.length === 0) return node.done ? 1 : 0;
+  return kids.reduce((s, c) => s + countDone(c, depth + 1), 0);
 }
 // 篩選：'all' 全部、'todo' 未處理、'done' 已處理
 const brandLeafMatches = (leaf, filter) => filter === 'all' || (filter === 'done' ? !!leaf.done : !leaf.done);
 function brandHasMatch(node, depth, filter) {
   if (depth === BRAND_LEAF_DEPTH) return brandLeafMatches(node, filter);
-  return (node.children || []).some(c => brandHasMatch(c, depth + 1, filter));
+  const kids = node.children || [];
+  if (kids.length === 0) return brandLeafMatches(node, filter); // 空分類看自己有沒有打勾
+  return kids.some(c => brandHasMatch(c, depth + 1, filter)) || (filter === 'done' && !!node.done);
 }
 const brandFormatDate = (iso) => {
   if (!iso) return '';
@@ -2019,7 +2026,7 @@ function BrandPrepApp({ user, onExit }) {
   };
   const toggleDone = (path, leaf) => {
     if (leaf.done) {
-      if (!window.confirm(`確定取消「${leaf.name}」的已處理狀態？`)) return;
+      if (!window.confirm(`確定取消「${leaf.name}」的完成狀態？`)) return;
       updateAt(path, x => ({ ...x, done: false, doneBy: '', doneAt: '' }));
       setPickerFor(null);
       return;
@@ -2201,6 +2208,27 @@ function BrandPrepApp({ user, onExit }) {
     </button>
   );
 
+  // 選擇處理人員（品項與分類共用）
+  const renderPicker = (path, item, cls = 'ml-7') => pickerFor === item.id && (
+    <div className={`${cls} flex flex-wrap items-center gap-1.5 bg-zinc-900 border border-emerald-500/30 rounded-lg p-2`}>
+      <span className="text-[11px] text-zinc-400 mr-1">誰處理的？</span>
+      {people.map(p => (
+        <button key={p} onClick={() => markDone(path, p)} className={`px-2.5 py-1 rounded-md text-xs font-bold transition-colors ${item.done && item.doneBy === p ? 'bg-emerald-500 text-zinc-950' : 'bg-zinc-800 text-zinc-200 hover:bg-emerald-500/20 hover:text-emerald-300'}`}>{p}</button>
+      ))}
+      <button onClick={() => markDone(path, '')} className="px-2.5 py-1 rounded-md text-xs text-zinc-400 bg-zinc-800/60 hover:text-zinc-200">不指定</button>
+      <button onClick={() => setPickerFor(null)} className="p-1 text-zinc-500 hover:text-zinc-300" title="取消"><X size={14} /></button>
+    </div>
+  );
+  const renderDoneStatus = (item, label, cls = 'ml-7 text-emerald-400/90 hover:text-emerald-300') => item.done && pickerFor !== item.id && (
+    <button
+      onClick={() => people.length > 0 && setPickerFor(item.id)}
+      className={`${cls} flex items-center gap-1 text-[11px] font-bold`}
+      title={people.length > 0 ? '點一下可更換處理人員' : undefined}
+    >
+      <CheckCircle2 size={12} /> {label}{item.doneBy ? ` · ${item.doneBy}` : ''}{item.doneAt ? ` · ${brandFormatDate(item.doneAt)}` : ''}
+    </button>
+  );
+
   const renderLeaf = (leaf, path) => {
     if (!brandLeafMatches(leaf, filter)) return null;
     // 連結欄是空的、但名稱裡有網址（例如直接把網址打在名稱）也能點開
@@ -2231,28 +2259,8 @@ function BrandPrepApp({ user, onExit }) {
         )}
       </div>
 
-      {/* 選擇處理人員 */}
-      {pickerFor === leaf.id && (
-        <div className="ml-7 flex flex-wrap items-center gap-1.5 bg-zinc-900 border border-emerald-500/30 rounded-lg p-2">
-          <span className="text-[11px] text-zinc-400 mr-1">誰處理的？</span>
-          {people.map(p => (
-            <button key={p} onClick={() => markDone(path, p)} className={`px-2.5 py-1 rounded-md text-xs font-bold transition-colors ${leaf.done && leaf.doneBy === p ? 'bg-emerald-500 text-zinc-950' : 'bg-zinc-800 text-zinc-200 hover:bg-emerald-500/20 hover:text-emerald-300'}`}>{p}</button>
-          ))}
-          <button onClick={() => markDone(path, '')} className="px-2.5 py-1 rounded-md text-xs text-zinc-400 bg-zinc-800/60 hover:text-zinc-200">不指定</button>
-          <button onClick={() => setPickerFor(null)} className="p-1 text-zinc-500 hover:text-zinc-300" title="取消"><X size={14} /></button>
-        </div>
-      )}
-
-      {/* 處理狀態 */}
-      {leaf.done && pickerFor !== leaf.id && (
-        <button
-          onClick={() => people.length > 0 && setPickerFor(leaf.id)}
-          className="ml-7 flex items-center gap-1 text-[11px] text-emerald-400/90 hover:text-emerald-300"
-          title={people.length > 0 ? '點一下可更換處理人員' : undefined}
-        >
-          <CheckCircle2 size={12} /> 已處理{leaf.doneBy ? ` · ${leaf.doneBy}` : ''}{leaf.doneAt ? ` · ${brandFormatDate(leaf.doneAt)}` : ''}
-        </button>
-      )}
+      {renderPicker(path, leaf)}
+      {renderDoneStatus(leaf, '已處理')}
       </div>
     );
   };
@@ -2281,6 +2289,16 @@ function BrandPrepApp({ user, onExit }) {
         )}
         {levelTag(depth)}
         <span className={`shrink-0 text-xs font-mono font-bold ${allDone ? (depth === 0 ? 'text-emerald-800' : 'text-emerald-400') : theme.count}`}>{allDone ? '✓ ' : ''}{progressText(node, depth)}</span>
+        <button
+          onClick={() => toggleDone(path, node)}
+          className={`shrink-0 rounded-md border flex items-center justify-center transition-colors ${depth === 3 ? 'w-5 h-5' : 'w-6 h-6'} ${node.done
+            ? (depth === 0 ? 'bg-emerald-700 border-emerald-700 text-white' : 'bg-emerald-500 border-emerald-500 text-zinc-950')
+            : pickerFor === node.id ? 'border-emerald-400 bg-emerald-500/15'
+            : depth === 0 ? 'border-zinc-900/40 hover:border-emerald-700 hover:bg-zinc-950/10' : 'border-zinc-600 hover:border-emerald-400'}`}
+          title={node.done ? '取消完成' : '標記為完成'}
+        >
+          {node.done && <Check size={depth === 3 ? 13 : 15} strokeWidth={3} />}
+        </button>
         {editMode && moveSelect(path, node)}
         {editMode && (
           <button onClick={() => remove(path, node)} className={`shrink-0 p-1.5 rounded-lg transition-colors ${theme.trash}`}><Trash2 size={depth === 3 ? 14 : 15} /></button>
@@ -2294,12 +2312,18 @@ function BrandPrepApp({ user, onExit }) {
       <div className="text-xs text-zinc-600 py-1.5 pl-1">尚無{childName}</div>
     );
     const kids = renderSiblings(path, children, c => renderNode(c, [...path, c.id]));
+    const doneExtras = (
+      <>
+        {renderPicker(path, node, 'mt-2')}
+        {node.done && pickerFor !== node.id && <div className="mt-1.5 pl-9">{renderDoneStatus(node, '已完成', depth === 0 ? 'text-emerald-800 hover:text-emerald-900' : 'text-emerald-400/90 hover:text-emerald-300')}</div>}
+      </>
+    );
 
     if (depth === 0) {
       // 總分類：金色實心橫幅
       return (
         <section key={node.id} className="space-y-3">
-          <div className="bg-gradient-to-r from-amber-400 to-amber-300 rounded-2xl px-3 py-3 shadow-lg shadow-amber-500/10">{titleRow}</div>
+          <div className="bg-gradient-to-r from-amber-400 to-amber-300 rounded-2xl px-3 py-3 shadow-lg shadow-amber-500/10">{titleRow}{doneExtras}</div>
           {!isCollapsed && <div className="space-y-4">{empty}{kids}{addRow}</div>}
         </section>
       );
@@ -2308,7 +2332,7 @@ function BrandPrepApp({ user, onExit }) {
       // 大分類：藍色標題列＋藍色左側線
       return (
         <section key={node.id} className="space-y-3">
-          <div className="bg-sky-500/10 border border-sky-500/30 rounded-xl px-3 py-2.5">{titleRow}</div>
+          <div className="bg-sky-500/10 border border-sky-500/30 rounded-xl px-3 py-2.5">{titleRow}{doneExtras}</div>
           {!isCollapsed && (
             <div className="space-y-3 ml-3 pl-3 border-l-2 border-sky-500/25">{empty}{kids}{addRow}</div>
           )}
@@ -2319,7 +2343,7 @@ function BrandPrepApp({ user, onExit }) {
       // 中分類：紫色外框卡片
       return (
         <div key={node.id} className="bg-zinc-900 border border-violet-500/30 rounded-2xl overflow-hidden">
-          <div className={`bg-violet-500/10 px-3 py-2.5 ${isCollapsed ? '' : 'border-b border-violet-500/20'}`}>{titleRow}</div>
+          <div className={`bg-violet-500/10 px-3 py-2.5 ${isCollapsed ? '' : 'border-b border-violet-500/20'}`}>{titleRow}{doneExtras}</div>
           {!isCollapsed && <div className="p-3 space-y-2.5">{empty}{kids}{addRow}</div>}
         </div>
       );
@@ -2327,7 +2351,7 @@ function BrandPrepApp({ user, onExit }) {
     // depth 3 小分類：灰色小卡
     return (
       <div key={node.id} className="bg-zinc-950 border border-zinc-800 rounded-xl p-2.5 space-y-2">
-        {titleRow}
+        {titleRow}{doneExtras}
         {!isCollapsed && (children.length > 0 || editMode) && <div className="space-y-1.5 pl-2">{kids}{addRow}</div>}
         {!isCollapsed && !editMode && children.length === 0 && <div className="text-xs text-zinc-600 pl-8">尚無品項</div>}
       </div>
